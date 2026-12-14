@@ -29,9 +29,22 @@ import {
 Add `"z23cc/webbit_browser@0.1.1"` only in browser JS bundles (`supported_targets = "+js"`).
 
 Split every service into three packages:
-- `<name>_api_spec/`: pure multi-target (`native` / `js` / `wasm-gc`) DTOs, errors, schemas, and `OpSpec`s. Import **only** `"z23cc/webbit" @wb`. Do not name this package `contract`.
-- `server/` (`supported_targets = "+native"`): policies, `@wb.bind`, handlers, custom stores, and tests (`for "wbtest"` for `*_wbtest.mbt` or `for "test"` for `*_test.mbt`).
-- `cmd/main/` (`supported_targets = "+native"`, `pkgtype(kind: "executable")`): native HTTP/1.1 + STDIO MCP entrypoint.
+- `<name>_api_spec/`: pure multi-target (`native` / `js` / `wasm-gc`) DTOs, errors, schemas, and `OpSpec`s. `moon.pkg`: `import { "z23cc/webbit" @wb, }`. Do not name this package `contract`.
+- `server/`: policies, `@wb.bind`, handlers, custom stores, and `async test` suites. `moon.pkg`:
+  ```text
+  import {
+    "acme/orders/orders_api_spec" @api,
+    "z23cc/webbit" @wb,
+  }
+  import {
+    "moonbitlang/async",
+    "moonbitlang/async/http" @ahttp,
+    "z23cc/webbit/testkit" @tk,
+    "z23cc/webbit_native/runtime" @rt,
+  } for "wbtest"
+  supported_targets = "+native"
+  ```
+- `cmd/main/`: dual-mode native entrypoint. `moon.pkg`: import `"z23cc/webbit" @wb`, `"z23cc/webbit_native/runtime" @rt`, `"moonbitlang/async" @async`, `"moonbitlang/core/env"`, with `supported_targets = "+native"` and `pkgtype(kind: "executable")`.
 
 ## 2. Minimal Compiling Skeleton
 
@@ -158,9 +171,10 @@ pub fn build_app() -> @wb.App[Env] {
       write_policy,
       // Runs after input decode + grant and BEFORE IdempotencyStore::begin
       // so revoked principals cannot replay cached receipts for that record.
+      // Note: Principal exposes `subject`, `tenant`, `scopes` directly (no `.identity`).
       authorize=(cap, input) => {
         let (env, principal) = cap
-        if !env.can_access(principal.identity.subject, input.account_id) {
+        if !env.can_access(principal.subject, input.account_id) {
           raise @wb.PolicyError::Forbidden("account access revoked")
         }
       },
@@ -177,6 +191,20 @@ pub fn build_app() -> @wb.App[Env] {
 ### Dual-Mode Entrypoint (`cmd/main/main.mbt`)
 
 ```moonbit
+///|
+pub struct BearerAuth {
+  identity : @wb.Identity
+}
+
+///|
+pub impl @wb.Authenticator for BearerAuth with fn authenticate(self, input) {
+  match input.headers_all("authorization") {
+    [] => Anonymous
+    ["Bearer dev-token"] => Authenticated(self.identity, via=Bearer)
+    _ => Invalid(@wb.PolicyError::Unauthenticated("invalid bearer token"))
+  }
+}
+
 ///|
 struct StatsObserver {
   mut http_requests : Int32
@@ -195,7 +223,7 @@ impl @rt.RuntimeObserver for StatsObserver with fn on_event(self, event) {
 // let mcp = @wb.McpServer::new(app, config=@wb.McpConfig::new(deps~))
 // let router = @wb.Router::new(
 //   app,
-//   authenticator=auth as &@wb.Authenticator,
+//   authenticator=({ identity, } : BearerAuth) as &@wb.Authenticator,
 //   config=@wb.RouterConfig::new(deps~, mcp_mount=mcp.http_mount()),
 // )
 // let server = @rt.NativeHttpServer::bind(
@@ -203,10 +231,10 @@ impl @rt.RuntimeObserver for StatsObserver with fn on_event(self, event) {
 //   config=@rt.HttpServerConfig::new(observer=obs as &@rt.RuntimeObserver),
 // )
 // defer server.close()
-// // Use serve_graceful so SIGINT/SIGTERM triggers bounded shutdown_grace_ms drain
-// // and flushes metrics/logs in on_shutdown (protected from cancellation):
+// // on_shutdown is `async () -> Unit nocancel`: use sync `eprintln(...)` or wrap
+// // cancellable async I/O in `@async.protect_from_cancel(() => { try ... catch { _ => () } })`.
 // server.serve_graceful(on_shutdown=() => {
-//   @stdio.stderr.write(@utf8.encode("requests=\{obs.http_requests}\n"))
+//   eprintln("requests=\{obs.http_requests}")
 // })
 //
 // STDIO:
@@ -226,8 +254,9 @@ Keep `RuntimeObserver::on_event` synchronous, O(1) memory, non-blocking, and pan
 3. **Uncertain writes (`Fault::outcome_unknown` & `reconcile_ops`)**: Normal domain errors call `IdempotencyStore::abort` and release the replay key. When an external write times out after possible commit, return `@wb.Fault::outcome_unknown(...)` (`write_outcome=Unknown`). The kernel skips `abort`, clears `lease.active`, invokes `abandon(lease)`, and retains the claim as `Uncertain`. Set `reconcile_ops=["..."]` on `OpSpec::new` (or put `suggested_ops` on an `OutcomeUnknown` error sample) so `idempotency.outcome_unknown` and `idempotency.settle_failed` automatically preserve the agent's recovery hints.
 4. **Custom & persistent `IdempotencyStore` (`abandon(lease) nocancel`)**:
    - Do not ship `MemoryIdempotencyStore` for durable writes that must survive restarts.
-   - Implement `pub impl @wb.IdempotencyStore for MyStore with fn abandon(self, lease) { ... }` (`nocancel`) to immediately close/roll back uncommitted local DB handles or locks on cancellation or `OutcomeUnknown`.
-   - Release the replay key inside `abandon` **only** when a single local DB transaction atomically covered *all* side effects and physically rolled back.
+   - `IdempotencyStore` trait methods: `async fn begin(Self, ReplayScope, String, Int32) -> BeginReplay`, `async fn complete(Self, ReplayLease, StoredReplay) -> Unit nocancel`, `async fn abort(Self, ReplayLease) -> Unit nocancel`, `async fn abandon(Self, ReplayLease) -> Unit nocancel = _`, `fn replay_namespace(Self) -> Ref[Unit]? = _`.
+   - `BeginReplay` variants: `Claimed(ReplayLease) | Replay(StoredReplay) | DigestMismatch | InFlight | Uncertain | CapacityExhausted`.
+   - Implement `abandon` to immediately close/roll back uncommitted local DB handles or locks on cancellation or `OutcomeUnknown`. Release the replay key inside `abandon` **only** when a single local DB transaction atomically covered *all* side effects and physically rolled back.
    - Bind keys with exact byte length (`BLOB` / `Bytes::length()`), never C NUL-terminated strings; never hijack `PRAGMA user_version`.
 
 ## 4. Built-In Fault Reference
@@ -245,8 +274,20 @@ Keep `RuntimeObserver::on_event` synchronous, O(1) memory, non-blocking, and pan
 
 ## 5. Testing Recipes (Zero-Guesswork)
 
+- Always declare tests calling Webbit/runtime async APIs as `async test "..." { ... }`. Note `ConformanceFailure` derives `Debug` (not `Show`) — use `assert_eq(..., None)` or `debug_inspect`.
 - **`TestHarness::new` accepts optional `idempotency? : &@wb.IdempotencyStore` (0.4.0)**:
-  - Omit `idempotency` to use its built-in `MemoryIdempotencyStore` (`h.store`), or pass `idempotency=custom_store as &@wb.IdempotencyStore` so `h.http_call(...)` (`Ok(status, val)`), `h.mcp_http_call(...)` (`ToolOk(val)`), `h.mcp_stdio_call(...)`, `h.call(...)`, and `@tk.check_three_transport_replay_parity(...)` all run against your real custom/persistent store.
+  - Omit `idempotency` to use its built-in `MemoryIdempotencyStore` (`h.store`), or pass `idempotency=custom_store as &@wb.IdempotencyStore` so `h.http_call(...)` (`Ok(status, val)` / `fault_view()`), `h.mcp_http_call(...)` (`ToolOk(val)` / `fault_view()`), `h.mcp_stdio_call(...)`, `h.call(...)`, and `@tk.check_three_transport_replay_parity(...)` all run against your real custom/persistent store.
+  - Three-transport replay parity (HTTP, MCP HTTP, MCP STDIO share one mutation; `stdio_identity` must match the HTTP authenticator's `subject` & `tenant`):
+    ```moonbit
+    let res = @tk.check_three_transport_replay_parity(
+      h, spec, env, input,
+      http_headers=[("authorization", "Bearer dev-token")],
+      stdio_identity=identity,
+      replay_key="order-1",
+      get_mutations=e => e.writes,
+    )
+    assert_eq(res, Ok(expected_view))
+    ```
   - Inspect `h.trace.events` (`ev.tenant == Some("...")`) and `h.verify(strict=true) == []`.
 - **Store conformance suite**:
   ```moonbit
@@ -260,21 +301,24 @@ Keep `RuntimeObserver::on_event` synchronous, O(1) memory, non-blocking, and pan
     None,
   )
   ```
-- **Live HTTP `RuntimeObserver` test** (add `"moonbitlang/async/http" @ahttp` and `"z23cc/webbit_native/runtime" @rt` under `for "wbtest"`):
+- **Live HTTP `RuntimeObserver` & `serve_graceful` test**:
   ```moonbit
   let obs = @rt.MemoryRuntimeObserver::new()
+  let shutdown_ran = Ref(0)
   let server = @rt.NativeHttpServer::bind(
     router, env, addr="127.0.0.1:0",
     config=@rt.HttpServerConfig::new(shutdown_grace_ms=500, observer=obs as &@rt.RuntimeObserver),
   )
   let port = server.port()
   @async.with_task_group(group => {
-    let srv = group.spawn(() => server.serve())
-    let (resp, _) = @ahttp.get("http://127.0.0.1:\{port}/accounts/acct-1", headers={ "Authorization": "Bearer tok" })
+    let srv = group.spawn(() => {
+      server.serve_graceful(on_shutdown=() => { shutdown_ran.val += 1 })
+    })
+    let (resp, _) = @ahttp.get("http://127.0.0.1:\{port}/accounts/acct-1", headers={ "Authorization": "Bearer dev-token" })
     assert_eq(resp.code, 200)
-    server.close()
-    srv.wait()
+    srv.cancel()
   })
+  assert_eq(shutdown_ran.val, 1)
   assert_true(obs.events.iter().any(e => e is HttpConnectionOpened(..)))
   assert_true(obs.events.iter().any(e => e is HttpRequestCompleted(status=200, ..)))
   assert_true(obs.events.iter().any(e => e is HttpShutdownCompleted(forced=false)))
@@ -284,6 +328,7 @@ Keep `RuntimeObserver::on_event` synchronous, O(1) memory, non-blocking, and pan
 
 - **Empty Map**: `{}` is a hard error (`ambiguous_braces`); always write `Map([])`.
 - **Boolean negation**: `not(expr)` is deprecated and fails `--deny-warn`; always write `!expr`.
+- **Modern `Ref` & `StringView`**: `Ref::new(x)` is deprecated (write `Ref(x)`); `StringView.to_string()` is deprecated (write `.to_owned()`).
 - **Trait impl visibility**: Trait implementations on `pub` types (e.g., `IntoFault`, `IdempotencyStore`, `Authenticator`, `RuntimeObserver`) MUST use `pub impl ... with fn ...`, otherwise `--deny-warn` rejects them as `unused_value`.
 - **No `pub typealias`**: Not valid syntax on MoonBit 1.0-rc2.
 - **Unused `mut` / unused imports / unused private helpers**: All fail `--deny-warn`. Keep public app entrypoints `pub`.
