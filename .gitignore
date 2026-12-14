@@ -1,0 +1,7 @@
+_build/
+.mooncakes/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+__pycache__/
+.venv/

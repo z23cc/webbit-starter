@@ -1,0 +1,18 @@
+import {
+  "z23cc/webbit_starter/server" @srv,
+  "z23cc/webbit_starter/sqlite_store" @db,
+  "moonbitlang/async",
+  "moonbitlang/async/stdio",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "z23cc/webbit" @wb,
+  "z23cc/webbit_native/runtime" @rt,
+}
+
+supported_targets = "+native"
+
+pkgtype(kind: "executable")
+
+options(
+  link: { "native": { "cc-link-flags": "-lsqlite3" } },
+)

@@ -1,0 +1,18 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "z23cc/webbit_starter/server"
+
+import {
+  "z23cc/webbit/core",
+  "z23cc/webbit_starter/sqlite_store",
+}
+
+// Values
+pub fn flagdesk_app() -> @core.App[@sqlite_store.FlagSqliteStore]
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

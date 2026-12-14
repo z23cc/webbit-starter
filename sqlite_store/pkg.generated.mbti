@@ -1,0 +1,33 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "z23cc/webbit_starter/sqlite_store"
+
+import {
+  "z23cc/webbit/core",
+  "z23cc/webbit_starter/flagdesk_api_spec",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct FlagSqliteStore {
+  path : String
+  now_ms : () -> Int64
+  mut pending : PendingTx?
+}
+pub fn FlagSqliteStore::create_flag(Self, @core.Principal, @flagdesk_api_spec.CreateFlagInput) -> @flagdesk_api_spec.FlagView raise @flagdesk_api_spec.FlagError
+pub fn FlagSqliteStore::delete_flag(Self, @core.Principal, String) -> @flagdesk_api_spec.DeleteFlagOutput raise @flagdesk_api_spec.FlagError
+pub fn FlagSqliteStore::get_flag(Self, String) -> @flagdesk_api_spec.FlagView raise @flagdesk_api_spec.FlagError
+pub fn FlagSqliteStore::is_allowed(Self, String, String) -> Bool raise @flagdesk_api_spec.FlagError
+pub fn FlagSqliteStore::list_flags(Self, @flagdesk_api_spec.ListFlagsInput) -> @flagdesk_api_spec.ListFlagsOutput raise @flagdesk_api_spec.FlagError
+pub fn FlagSqliteStore::open(String, now_ms~ : () -> Int64) -> Self raise @flagdesk_api_spec.FlagError
+pub fn FlagSqliteStore::set_acl(Self, String, String, Bool) -> Unit raise @flagdesk_api_spec.FlagError
+pub fn FlagSqliteStore::update_flag(Self, @core.Principal, @flagdesk_api_spec.UpdateFlagInput) -> @flagdesk_api_spec.FlagView raise @flagdesk_api_spec.FlagError
+pub impl @core.IdempotencyStore for FlagSqliteStore
+
+type PendingTx
+
+// Type aliases
+
+// Traits

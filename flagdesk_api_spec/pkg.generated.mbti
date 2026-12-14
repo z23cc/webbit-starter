@@ -1,0 +1,112 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "z23cc/webbit_starter/flagdesk_api_spec"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "z23cc/webbit/schema",
+  "z23cc/webbit/spec",
+}
+
+// Values
+pub fn create_flag_input_schema() -> @schema.Schema[CreateFlagInput]
+
+pub fn create_flag_spec() -> @spec.OpSpec[CreateFlagInput, FlagView, FlagError]
+
+pub fn delete_flag_output_schema() -> @schema.Schema[DeleteFlagOutput]
+
+pub fn delete_flag_spec() -> @spec.OpSpec[FlagKeyInput, DeleteFlagOutput, FlagError]
+
+pub fn flag_env_schema() -> @schema.Schema[FlagEnv]
+
+pub fn flag_key_input_schema() -> @schema.Schema[FlagKeyInput]
+
+pub fn flag_view_schema() -> @schema.Schema[FlagView]
+
+pub fn get_flag_spec() -> @spec.OpSpec[FlagKeyInput, FlagView, FlagError]
+
+pub fn list_flags_input_schema() -> @schema.Schema[ListFlagsInput]
+
+pub fn list_flags_output_schema() -> @schema.Schema[ListFlagsOutput]
+
+pub fn list_flags_spec() -> @spec.OpSpec[ListFlagsInput, ListFlagsOutput, FlagError]
+
+pub fn update_flag_input_schema() -> @schema.Schema[UpdateFlagInput]
+
+pub fn update_flag_spec() -> @spec.OpSpec[UpdateFlagInput, FlagView, FlagError]
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror FlagError {
+  NotFound(key~ : String)
+  AlreadyExists(key~ : String)
+  RevisionConflict(key~ : String, expected~ : Int32, actual~ : Int32)
+  ProdTicketRequired(key~ : String)
+  StorageUnavailable
+}
+pub impl @spec.IntoFault for FlagError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct CreateFlagInput {
+  key : String
+  env : FlagEnv
+  enabled : Bool
+  rollout_pct : Int32
+  description : String
+  owner : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DeleteFlagOutput {
+  deleted_key : String
+  final_revision : Int32
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum FlagEnv {
+  Dev
+  Staging
+  Prod
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FlagKeyInput {
+  key : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FlagView {
+  key : String
+  env : FlagEnv
+  enabled : Bool
+  rollout_pct : Int32
+  description : String
+  owner : String
+  revision : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ListFlagsInput {
+  env : FlagEnv?
+  enabled : Bool?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ListFlagsOutput {
+  items : Array[FlagView]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct UpdateFlagInput {
+  key : String
+  enabled : Bool
+  rollout_pct : Int32
+  description : String?
+  expected_revision : Int32?
+  change_ticket : String?
+}
+
+// Type aliases
+
+// Traits

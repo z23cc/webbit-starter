@@ -1,0 +1,15 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "z23cc/webbit_starter/cmd/main"
+
+// Values
+
+// Errors
+
+// Types and methods
+type BearerAuth
+
+type RuntimeStatsObserver
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,20 @@
+import {
+  "z23cc/webbit_starter/flagdesk_api_spec" @api,
+  "z23cc/webbit_starter/sqlite_store" @db,
+  "z23cc/webbit" @wb,
+}
+
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/http" @ahttp,
+  "z23cc/webbit/testkit" @tk,
+  "z23cc/webbit_native/runtime" @rt,
+} for "wbtest"
+
+supported_targets = "+native"
+
+pkgtype(kind: "library")
+
+options(
+  link: { "native": { "cc-link-flags": "-lsqlite3" } },
+)
