@@ -44,7 +44,7 @@ Split every service into three packages:
   } for "wbtest"
   supported_targets = "+native"
   ```
-- `cmd/main/`: dual-mode native entrypoint. `moon.pkg`: import `"z23cc/webbit" @wb`, `"z23cc/webbit_native/runtime" @rt`, `"moonbitlang/async" @async`, `"moonbitlang/core/env"`, with `supported_targets = "+native"` and `pkgtype(kind: "executable")`.
+- `cmd/main/`: dual-mode native entrypoint. `moon.pkg`: import `"acme/orders/server" @srv`, `"z23cc/webbit" @wb`, `"z23cc/webbit_native/runtime" @rt`, `"moonbitlang/core/env"`, and `"moonbitlang/async" @async` (only when calling `@async.*`, e.g. `now_ms=@async.now` — `async fn main` itself needs no import), with `supported_targets = "+native"` and `pkgtype(kind: "executable")`.
 
 ## 2. Minimal Compiling Skeleton
 
@@ -197,6 +197,11 @@ pub struct BearerAuth {
 }
 
 ///|
+pub fn BearerAuth::new(identity : @wb.Identity) -> BearerAuth {
+  { identity, }
+}
+
+///|
 pub impl @wb.Authenticator for BearerAuth with fn authenticate(self, input) {
   match input.headers_all("authorization") {
     [] => Anonymous
@@ -219,11 +224,13 @@ impl @rt.RuntimeObserver for StatsObserver with fn on_event(self, event) {
 }
 
 // HTTP:
+// let identity = @wb.Identity::new(subject="dev", tenant="acme", scopes=["orders:write"])
+// let store = @wb.MemoryIdempotencyStore::new(now_ms=@async.now) // use SQLite in production
 // let deps = @wb.RuntimeDeps::new(idempotency=store as &@wb.IdempotencyStore)
 // let mcp = @wb.McpServer::new(app, config=@wb.McpConfig::new(deps~))
 // let router = @wb.Router::new(
 //   app,
-//   authenticator=({ identity, } : BearerAuth) as &@wb.Authenticator,
+//   authenticator=BearerAuth::new(identity) as &@wb.Authenticator,
 //   config=@wb.RouterConfig::new(deps~, mcp_mount=mcp.http_mount()),
 // )
 // let server = @rt.NativeHttpServer::bind(
@@ -254,7 +261,12 @@ Keep `RuntimeObserver::on_event` synchronous, O(1) memory, non-blocking, and pan
 3. **Uncertain writes (`Fault::outcome_unknown` & `reconcile_ops`)**: Normal domain errors call `IdempotencyStore::abort` and release the replay key. When an external write times out after possible commit, return `@wb.Fault::outcome_unknown(...)` (`write_outcome=Unknown`). The kernel skips `abort`, clears `lease.active`, invokes `abandon(lease)`, and retains the claim as `Uncertain`. Set `reconcile_ops=["..."]` on `OpSpec::new` (or put `suggested_ops` on an `OutcomeUnknown` error sample) so `idempotency.outcome_unknown` and `idempotency.settle_failed` automatically preserve the agent's recovery hints.
 4. **Custom & persistent `IdempotencyStore` (`abandon(lease) nocancel`)**:
    - Do not ship `MemoryIdempotencyStore` for durable writes that must survive restarts.
-   - `IdempotencyStore` trait methods: `async fn begin(Self, ReplayScope, String, Int32) -> BeginReplay`, `async fn complete(Self, ReplayLease, StoredReplay) -> Unit nocancel`, `async fn abort(Self, ReplayLease) -> Unit nocancel`, `async fn abandon(Self, ReplayLease) -> Unit nocancel = _`, `fn replay_namespace(Self) -> Ref[Unit]? = _`.
+   - `IdempotencyStore` impl syntax (omit `async` after `with fn`):
+     - `pub impl @wb.IdempotencyStore for MyStore with fn begin(self, scope, digest, ttl_ms) { ... }`
+     - `pub impl @wb.IdempotencyStore for MyStore with fn complete(self, lease, stored) { ... }` (`nocancel`)
+     - `pub impl @wb.IdempotencyStore for MyStore with fn abort(self, lease) { ... }` (`nocancel`)
+     - `pub impl @wb.IdempotencyStore for MyStore with fn abandon(self, lease) { ... }` (`nocancel`, default no-op)
+     - `pub impl @wb.IdempotencyStore for MyStore with fn replay_namespace(self) { ... }` (default `None`)
    - `BeginReplay` variants: `Claimed(ReplayLease) | Replay(StoredReplay) | DigestMismatch | InFlight | Uncertain | CapacityExhausted`.
    - Implement `abandon` to immediately close/roll back uncommitted local DB handles or locks on cancellation or `OutcomeUnknown`. Release the replay key inside `abandon` **only** when a single local DB transaction atomically covered *all* side effects and physically rolled back.
    - Bind keys with exact byte length (`BLOB` / `Bytes::length()`), never C NUL-terminated strings; never hijack `PRAGMA user_version`.
@@ -292,6 +304,7 @@ Keep `RuntimeObserver::on_event` synchronous, O(1) memory, non-blocking, and pan
 - **Store conformance suite**:
   ```moonbit
   let clock = @tk.VirtualClock::new(start_ms=10_000L)
+  let inner = clock.idempotency_store() // clock-wired MemoryIdempotencyStore for tests/wrappers
   assert_eq(
     @tk.check_idempotency_store_conformance(
       store as &@wb.IdempotencyStore,
@@ -328,7 +341,8 @@ Keep `RuntimeObserver::on_event` synchronous, O(1) memory, non-blocking, and pan
 
 - **Empty Map**: `{}` is a hard error (`ambiguous_braces`); always write `Map([])`.
 - **Boolean negation**: `not(expr)` is deprecated and fails `--deny-warn`; always write `!expr`.
-- **Modern `Ref` & `StringView`**: `Ref::new(x)` is deprecated (write `Ref(x)`); `StringView.to_string()` is deprecated (write `.to_owned()`).
+- **Modern `Ref`, `StringView`, `Option`**: `Ref::new(x)` is deprecated (write `Ref(x)`); `StringView.to_string()` is deprecated (write `.to_owned()`); `Option::is_empty()` is deprecated (write `x is None`).
+- **Read-only `pub struct` constructors**: `pub struct` (without `(all)`) cannot be constructed by struct literal from another package (and triggers `struct_never_constructed` under `--deny-warn` if unused internally); provide `pub fn Foo::new(...)` (e.g. `@wb.Identity::new(...)`, `BearerAuth::new(...)`).
 - **Trait impl visibility**: Trait implementations on `pub` types (e.g., `IntoFault`, `IdempotencyStore`, `Authenticator`, `RuntimeObserver`) MUST use `pub impl ... with fn ...`, otherwise `--deny-warn` rejects them as `unused_value`.
 - **No `pub typealias`**: Not valid syntax on MoonBit 1.0-rc2.
 - **Unused `mut` / unused imports / unused private helpers**: All fail `--deny-warn`. Keep public app entrypoints `pub`.
