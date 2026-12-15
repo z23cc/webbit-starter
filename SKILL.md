@@ -1,6 +1,6 @@
 ---
 name: webbit
-description: Author, test, and verify MoonBit Agent-First HTTP + MCP services with z23cc/webbit@0.4.0, z23cc/webbit_native@0.4.0, and optional z23cc/webbit_browser@0.1.1. Use when building MoonBit APIs, MCP servers, persistent keyed writes, or WebMCP forms with Webbit.
+description: Author, test, and verify MoonBit Agent-First HTTP + MCP services with z23cc/webbit@0.5.0, z23cc/webbit_native@0.5.0, and optional z23cc/webbit_browser@0.1.2. Use when building MoonBit APIs, MCP servers, persistent keyed writes, or WebMCP forms with Webbit.
 ---
 
 # Webbit 0.4 Authoring Skill
@@ -20,13 +20,13 @@ version = "0.1.0"
 preferred_target = "native"
 
 import {
-  "z23cc/webbit@0.4.0",
-  "z23cc/webbit_native@0.4.0",
+  "z23cc/webbit@0.5.0",
+  "z23cc/webbit_native@0.5.0",
   "moonbitlang/async@0.22.11",
 }
 ```
 
-Add `"z23cc/webbit_browser@0.1.1"` only in browser JS bundles (`supported_targets = "+js"`).
+Add `"z23cc/webbit_browser@0.1.2"` only in browser JS bundles (`supported_targets = "+js"`).
 
 Split every service into three packages:
 - `<name>_api_spec/`: pure multi-target (`native` / `js` / `wasm-gc`) DTOs, errors, schemas, and `OpSpec`s. `moon.pkg`: `import { "z23cc/webbit" @wb, }`. Do not name this package `contract`.
@@ -259,7 +259,9 @@ Keep `RuntimeObserver::on_event` synchronous, O(1) memory, non-blocking, and pan
 1. **Object-shaped inputs & distinct samples**: Use `@wb.empty_object()` when parameterless; every `{param}` in `HttpBind::new` must be a top-level scalar field of `input`. Give same-typed fields distinct values in samples so strict verify detects field swaps.
 2. **`idempotent=true` vs `replay=Required`**: `idempotent=true` describes safety *without* a key; it does NOT activate replay storage. Use `effect=Mutating, idempotent=false, replay=Required` for non-repeatable writes.
 3. **Uncertain writes (`Fault::outcome_unknown` & `reconcile_ops`)**: Normal domain errors call `IdempotencyStore::abort` and release the replay key. When an external write times out after possible commit, return `@wb.Fault::outcome_unknown(...)` (`write_outcome=Unknown`). The kernel skips `abort`, clears `lease.active`, invokes `abandon(lease)`, and retains the claim as `Uncertain`. Set `reconcile_ops=["..."]` on `OpSpec::new` (or put `suggested_ops` on an `OutcomeUnknown` error sample) so `idempotency.outcome_unknown` and `idempotency.settle_failed` automatically preserve the agent's recovery hints.
-4. **Custom & persistent `IdempotencyStore` (`abandon(lease) nocancel`)**:
+4. **Read `write_outcome` before retrying (0.5.0)**: every `Fault` carries `write_outcome` in its RFC 9457 body and in MCP `_meta.webbit_fault`. `Known` proves nothing committed; `Unknown` (`idempotency.outcome_unknown`, `idempotency.settle_failed`, a non-`ReadOnly` `internal.output_contract`, `http.handler_timeout` on an unsafe method, and any bodyless `408`/`5xx` parsed with `parse_fault_json(status, body, effect=Mutating)`) means the write may be sitting committed and unread — reconcile with `reconcile_ops` instead of retrying under a new key. Never derive a retry decision from `retryable` alone.
+5. **Keep a form's out-of-band inputs out of its controls (0.5.0)**: when a page carries an input itself (an optimistic-lock revision in the action query, a tenant from the session), pass `render_op_form(..., skip_fields=Set(["expected_revision"]))` instead of making the field optional. An optional lock field lets an agent omit it and overwrite a concurrent writer. Use `render_field=ctx => ...` only to own a field's markup; it cannot bypass `_csrf`, GET `writeOnly`, or WebMCP bindability. Mirror the same set in `@tk.check_webmcp_form_contract(..., skip_fields=...)`.
+6. **Custom & persistent `IdempotencyStore` (`abandon(lease) nocancel`)**:
    - Do not ship `MemoryIdempotencyStore` for durable writes that must survive restarts.
    - `IdempotencyStore` impl syntax (omit `async` after `with fn`):
      - `pub impl @wb.IdempotencyStore for MyStore with fn begin(self, scope, digest, ttl_ms) { ... }`

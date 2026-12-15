@@ -163,7 +163,7 @@ async fn main {
   let mcp = @wb.McpServer::new(
     app,
     config=@wb.McpConfig::new(
-      server_info=@wb.ServerInfo::new(name="webbit-starter", version="0.4.0"),
+      server_info=@wb.ServerInfo::new(name="webbit-starter", version="0.5.0"),
       exposure~,
       deps~,
     ),
@@ -193,7 +193,7 @@ async fn main {
     }
     let discovery = @wb.DiscoveryConfig::new(
       title="FlagDesk Starter",
-      version="0.4.0",
+      version="0.5.0",
       description="Persistent SQLite feature flag & release gate starter.",
     )
     let router = @wb.Router::new(

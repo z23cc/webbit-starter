@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/z23cc/webbit-starter/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/z23cc/webbit-starter/actions/workflows/ci.yml)
 
-Production-shaped, cloneable starter consuming public Mooncakes **`z23cc/webbit@0.4.0`** and **`z23cc/webbit_native@0.4.0`** with an atomic single-database SQLite `IdempotencyStore`, pre-replay per-record ACL revocation, `reconcile_ops`, `RuntimeObserver`, and signal-aware `serve_graceful` shutdown.
+Production-shaped, cloneable starter consuming public Mooncakes **`z23cc/webbit@0.5.0`** and **`z23cc/webbit_native@0.5.0`** with an atomic single-database SQLite `IdempotencyStore`, pre-replay per-record ACL revocation, `write_outcome` on the wire, `reconcile_ops`, `RuntimeObserver`, and signal-aware `serve_graceful` shutdown.
 
 ## What's Inside
 
@@ -11,7 +11,7 @@ Production-shaped, cloneable starter consuming public Mooncakes **`z23cc/webbit@
 - `server/` — policies, pre-replay `authorize(C, I)` A/B revocation, `@tk.check_idempotency_store_conformance`, `TestHarness::new(idempotency=store)` three-transport replay parity over real SQLite, and live `NativeHttpServer` `RuntimeObserver` tests.
 - `cmd/main/` — dual-mode `--http` / `--stdio` native server CLI with bounded O(1) `RuntimeStatsObserver` and `NativeHttpServer::serve_graceful` (`--report-stats` flushes JSON stats to `stderr` on `SIGINT`/`SIGTERM`).
 - `verify_starter.py` — real `mcp` Python SDK end-to-end crash-recovery & signal-shutdown harness (`HTTP write -> SIGKILL -> MCP STDIO replay -> HTTP & Streamable HTTP replay -> SIGTERM graceful stats -> Guard Malloc`).
-- `SKILL.md` — drop-in Coding Agent skill for authoring Webbit `0.4.0` services.
+- `SKILL.md` — drop-in Coding Agent skill for authoring Webbit `0.5.0` services.
 
 ## Quick Verification (Fresh Environment)
 
